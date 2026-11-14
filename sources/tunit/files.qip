@@ -1,0 +1,11 @@
+set_global_assignment -name QIP_FILE rtl/pll.qip
+set_global_assignment -name SDC_FILE rtl/tunit.sdc
+
+# Quartus Prime 17 cannot parse several legal SystemVerilog constructs used by
+# the verified game RTL (package-typed ports and sized casts). Generate this
+# Verilog-2005 blob with tools/build_quartus_rtl.py before compiling. Keep the
+# narrow boundary package below native because Arcade-TUnit.sv uses its profile
+# type; the full behavioral package is resolved into the generated blob.
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/common/tunit_quartus_pkg.sv
+set_global_assignment -name VERILOG_FILE build_syn/tunit_core.v
+set_global_assignment -name SYSTEMVERILOG_FILE Arcade-TUnit.sv

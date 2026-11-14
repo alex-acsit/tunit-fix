@@ -1,0 +1,88 @@
+# Builds blahm1d's two T Unit MiSTer cores with the patches in patches/ and,
+# when both pass the timing gate, publishes them as a release. The RBFs are
+# named blahm1d_tunit_<date>.rbf / blahm1d_tunitdcs_<date>.rbf so the MiSTer
+# prefers them over blahm1d's own (it picks the newest-dated file).
+name: Build T Unit cores
+
+on:
+  push:
+    branches: [main]
+    paths: ["sources/**", "patches/**", "ci/**", ".github/workflows/build.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { dir: tunit,    variant: adpcm, name: blahm1d_tunit }
+          - { dir: tunitdcs, variant: dcs,   name: blahm1d_tunitdcs }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space for the Quartus image
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune -af >/dev/null
+          df -h /
+
+      - name: Get sv2v
+        run: |
+          curl -sSL -o sv2v.zip https://github.com/zachjs/sv2v/releases/download/v0.0.13/sv2v-Linux.zip
+          unzip -q sv2v.zip && chmod +x sv2v-Linux/sv2v && sv2v-Linux/sv2v --version
+
+      - name: Get Quartus 17.0 Lite
+        run: |
+          for img in raetro/quartus:17.0 theypsilon/quartus-lite-c5:17.0; do
+            if docker pull -q "$img"; then echo "QUARTUS_IMAGE=$img" >> "$GITHUB_ENV"; exit 0; fi
+          done
+          echo "no Quartus 17.0 image could be pulled" >&2; exit 1
+
+      - name: Build ${{ matrix.name }} (${{ matrix.variant }})
+        run: |
+          echo "DATE=$(date +%Y%m%d)" >> "$GITHUB_ENV"
+          docker run --rm -v "$PWD":/build -w /build -e SV2V=/build/sv2v-Linux/sv2v \
+            "$QUARTUS_IMAGE" bash -lc 'command -v quartus_sh || export PATH=$PATH:$(dirname $(find / -name quartus_sh -type f 2>/dev/null | head -1)); bash ci/build.sh sources/${{ matrix.dir }} ${{ matrix.variant }} $(date +%y%m%d)'
+
+      - name: Collect
+        if: always()
+        run: |
+          mkdir -p out
+          W=work/${{ matrix.dir }}
+          [ -s $W/output_files/Arcade-TUnit.rbf ] && cp $W/output_files/Arcade-TUnit.rbf out/${{ matrix.name }}_${DATE}.rbf || true
+          cp $W/output_files/*.sta.summary $W/output_files/*.fit.summary out/ 2>/dev/null || true
+          tail -200 $W/quartus.log > out/quartus-tail.log 2>/dev/null || true
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.name }}
+          path: out/
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dl
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -lR dl
+          files=$(ls dl/*/*.rbf)
+          [ -n "$files" ] || { echo "no RBFs"; exit 1; }
+          sha256sum $files > dl/SHA256SUMS.txt
+          tag="tunit-fix-$(date +%Y%m%d-%H%M)"
+          gh release create "$tag" $files dl/SHA256SUMS.txt --target "$GITHUB_SHA" \
+            --title "T Unit cores with NVRAM save fix ($(date +%Y-%m-%d))" \
+            --notes-file README.md

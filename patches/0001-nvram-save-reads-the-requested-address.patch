@@ -1,0 +1,11 @@
+--- a/rtl/tunit/tunit_nvram_bridge.sv
++++ b/rtl/tunit/tunit_nvram_bridge.sv
+@@ -44,7 +44,7 @@
+   // power-on sweep for the whole download window so its first byte cannot be
+   // overwritten by a simultaneous clear write.
+   assign nvram_ext_wr = nvram_restore_write || (clearing && !nvram_download);
+-  assign nvram_ext_addr = nvram_restore_write ? ioctl_addr[13:0] : clear_addr;
++  assign nvram_ext_addr = (clearing && !nvram_download) ? clear_addr : ioctl_addr[13:0];
+   assign nvram_ext_wdata = nvram_restore_write ? ioctl_dout : 8'h00;
+   assign ioctl_din = (ioctl_index == 8'd4 && nvram_addr_valid)
+                    ? nvram_ext_rdata : 8'h00;
