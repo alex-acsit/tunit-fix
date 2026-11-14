@@ -78,14 +78,14 @@ jobs:
 
       - name: Quartus compile and timing gate (${{ matrix.name }}, seed ${{ matrix.seed }})
         run: |
-          docker run --rm -v "$PWD":/build -w /build -e SEED=${{ matrix.seed }} "$QUARTUS_IMAGE" bash -c '
+          docker run --rm -v "$PWD":/build -w /build -e SEED=${{ matrix.seed }} -e BUILD_DATE="$BUILD_DATE" "$QUARTUS_IMAGE" bash -c '
             if ! command -v quartus_sh >/dev/null; then
               q=$(find / -path "*/quartus/bin/quartus_sh" -type f 2>/dev/null | head -1)
               [ -n "$q" ] || { echo "quartus_sh not found in the image" >&2; exit 1; }
               export PATH="$(dirname "$q"):$PATH"
             fi
             echo "using $(command -v quartus_sh)"; quartus_sh --version | head -3
-            bash ci/build.sh quartus sources/${{ matrix.dir }} ${{ matrix.variant }} '"$BUILD_DATE"'
+            bash ci/build.sh quartus sources/${{ matrix.dir }} ${{ matrix.variant }} "$BUILD_DATE"'
 
       - name: Show the end of the Quartus log
         if: failure()
