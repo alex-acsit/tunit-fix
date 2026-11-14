@@ -44,45 +44,49 @@ jobs:
           done
           echo "no Quartus 17.0 image could be pulled" >&2; exit 1
 
-      - name: Build ${{ matrix.name }} (${{ matrix.variant }})
-        run: |
-          echo "DATE=$(date +%Y%m%d)" >> "$GITHUB_ENV"
-          docker run --rm -v "$PWD":/build -w /build -e SV2V=/build/sv2v-Linux/sv2v \
-            "$QUARTUS_IMAGE" bash -lc 'command -v quartus_sh || export PATH=$PATH:$(dirname $(find / -name quartus_sh -type f 2>/dev/null | head -1)); bash ci/build.sh sources/${{ matrix.dir }} ${{ matrix.variant }} $(date +%y%m%d)'
+      - name: Patch and generate the netlist
+        run: SV2V=$PWD/sv2v-Linux/sv2v bash ci/build.sh prep sources/${{ matrix.dir }} ${{ matrix.variant }} $(date +%y%m%d)
 
-      - name: Collect
-        if: always()
+      - name: Quartus compile and timing gate (${{ matrix.name }}, ${{ matrix.variant }})
         run: |
-          mkdir -p out
-          W=work/${{ matrix.dir }}
-          [ -s $W/output_files/Arcade-TUnit.rbf ] && cp $W/output_files/Arcade-TUnit.rbf out/${{ matrix.name }}_${DATE}.rbf || true
-          cp $W/output_files/*.sta.summary $W/output_files/*.fit.summary out/ 2>/dev/null || true
-          tail -200 $W/quartus.log > out/quartus-tail.log 2>/dev/null || true
-          ls -l out
+          docker run --rm -v "$PWD":/build -w /build "$QUARTUS_IMAGE" bash -lc \
+            'command -v quartus_sh >/dev/null || export PATH=$PATH:$(dirname $(find / -name quartus_sh -type f 2>/dev/null | head -1)); bash ci/build.sh quartus sources/${{ matrix.dir }} ${{ matrix.variant }} $(date +%y%m%d)'
 
-      - uses: actions/upload-artifact@v4
+      - name: Show the end of the Quartus log
+        if: failure()
+        run: tail -80 work/${{ matrix.dir }}/quartus.log 2>/dev/null || true
+
+      # Artifact storage is not used (the account's quota is full): each job
+      # adds its RBF and reports to a draft release for this run.
+      - name: Upload to the draft release
         if: always()
-        with:
-          name: ${{ matrix.name }}
-          path: out/
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="tunit-fix-run${{ github.run_number }}"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --draft --target "$GITHUB_SHA" \
+            --title "T Unit cores with NVRAM save fix (run ${{ github.run_number }})" --notes-file README.md || true
+          W=work/${{ matrix.dir }}; files=""
+          if [ -s $W/output_files/Arcade-TUnit.rbf ] && [ "${{ job.status }}" = success ]; then
+            cp $W/output_files/Arcade-TUnit.rbf ${{ matrix.name }}_$(date +%Y%m%d).rbf
+            files="${{ matrix.name }}_$(date +%Y%m%d).rbf"
+          fi
+          for f in sta.summary fit.summary; do
+            [ -f $W/output_files/Arcade-TUnit.$f ] && cp $W/output_files/Arcade-TUnit.$f ${{ matrix.name }}.$f && files="$files ${{ matrix.name }}.$f"
+          done
+          [ -n "$files" ] && gh release upload "$tag" $files --clobber
+          ls -l $files 2>/dev/null || true
 
   release:
     needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: dl
-      - name: Publish
+      - name: Publish the release once both cores passed
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ls -lR dl
-          files=$(ls dl/*/*.rbf)
-          [ -n "$files" ] || { echo "no RBFs"; exit 1; }
-          sha256sum $files > dl/SHA256SUMS.txt
-          tag="tunit-fix-$(date +%Y%m%d-%H%M)"
-          gh release create "$tag" $files dl/SHA256SUMS.txt --target "$GITHUB_SHA" \
-            --title "T Unit cores with NVRAM save fix ($(date +%Y-%m-%d))" \
-            --notes-file README.md
+          tag="tunit-fix-run${{ github.run_number }}"
+          n=$(gh release view "$tag" --json assets -q '[.assets[].name | select(endswith(".rbf"))] | length')
+          [ "$n" -eq 2 ] || { echo "expected 2 RBFs, found $n"; exit 1; }
+          gh release edit "$tag" --draft=false --latest

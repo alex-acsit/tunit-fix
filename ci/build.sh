@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Builds one T Unit core from sources/<dir> with the patches applied.
-# usage: ci/build.sh <source dir> <variant: adpcm|dcs> <build date YYMMDD>
-# Runs inside a Quartus 17.0 Lite container with sv2v on PATH (or $SV2V).
+# usage: ci/build.sh prep    <source dir> <variant: adpcm|dcs> <build date YYMMDD>
+#        ci/build.sh quartus <source dir> <variant: adpcm|dcs> <build date YYMMDD>
+# "prep" (on the host: needs patch and sv2v) copies the source to work/,
+# applies the patches and writes the sv2v netlist; "quartus" (inside a
+# Quartus 17.0 Lite container) compiles it and runs the timing gate.
 #
 # This replaces blahm1d's Windows build wrapper (tools/build_tunit.sh), which
 # needs his shared-host locks and cygpath. It keeps the parts that matter:
@@ -10,10 +13,12 @@
 # timing fails, so the slack is read from the report and a failing build
 # never produces an RBF.
 set -euo pipefail
-SRC="$1"; VARIANT="$2"; DATE="$3"
+STAGE="$1"; SRC="$2"; VARIANT="$3"; DATE="$4"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SV2V="${SV2V:-sv2v}"
 WORK="$ROOT/work/$(basename "$SRC")"
+
+if [ "$STAGE" = prep ]; then
 rm -rf "$WORK"; mkdir -p "$(dirname "$WORK")"
 cp -r "$ROOT/$SRC" "$WORK"
 cd "$WORK"
@@ -34,6 +39,13 @@ mapfile -t FILES < <(tr -d '\r' < tools/quartus_sv2v_files.txt | grep -v '^\s*#'
 echo "sv2v: ${#FILES[@]} files, -DSYNTHESIS $DEF"
 "$SV2V" -DSYNTHESIS $DEF "${FILES[@]}" > build_syn/tunit_core.v
 test -s build_syn/tunit_core.v
+grep -q 'clearing && !nvram_download ? clear_addr : ioctl_addr' build_syn/tunit_core.v
+echo "netlist ready: $(stat -c %s build_syn/tunit_core.v) bytes, NVRAM fix present"
+exit 0
+fi
+
+[ "$STAGE" = quartus ] || { echo "stage must be prep or quartus" >&2; exit 2; }
+cd "$WORK"
 
 # What blahm1d's wrapper exports for tools/tunit_build_guard.tcl and the
 # deterministic build-id pre-flow; production policy (no diag, main ascal).
