@@ -16,6 +16,9 @@ on:
       seeds:
         description: "Fitter seeds to try, comma-separated (blahm1d uses 10)"
         default: "10"
+      build_date:
+        description: "YYMMDD stamped into build_id.v (part of the logic). Blank = blahm1d's date for the core (tunit 260922, tunitdcs 260923), so the netlist matches his apart from the patch"
+        default: ""
 
 permissions:
   contents: write
@@ -67,7 +70,11 @@ jobs:
           echo "no Quartus 17.0 image could be pulled" >&2; exit 1
 
       - name: Patch and generate the netlist
-        run: SV2V=$PWD/sv2v-Linux/sv2v bash ci/build.sh prep sources/${{ matrix.dir }} ${{ matrix.variant }} $(date +%y%m%d)
+        run: |
+          d="${{ inputs.build_date }}"
+          [ -n "$d" ] || d=$(sed -n 's/.*BUILD_DATE "\([0-9]*\)".*/\1/p' sources/${{ matrix.dir }}/build_id.v)
+          echo "BUILD_DATE=$d" >> "$GITHUB_ENV"; echo "build_id.v date: $d"
+          SV2V=$PWD/sv2v-Linux/sv2v bash ci/build.sh prep sources/${{ matrix.dir }} ${{ matrix.variant }} $d
 
       - name: Quartus compile and timing gate (${{ matrix.name }}, seed ${{ matrix.seed }})
         run: |
@@ -78,7 +85,7 @@ jobs:
               export PATH="$(dirname "$q"):$PATH"
             fi
             echo "using $(command -v quartus_sh)"; quartus_sh --version | head -3
-            bash ci/build.sh quartus sources/${{ matrix.dir }} ${{ matrix.variant }} $(date +%y%m%d)'
+            bash ci/build.sh quartus sources/${{ matrix.dir }} ${{ matrix.variant }} '"$BUILD_DATE"'
 
       - name: Show the end of the Quartus log
         if: failure()
