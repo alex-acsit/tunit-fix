@@ -1,0 +1,36 @@
+--- a/rtl/tunit/tunit_local_store.sv
++++ b/rtl/tunit/tunit_local_store.sv
+@@ -77,6 +77,7 @@
+   logic [15:0] nvram_cpu_q, palette_cpu_q;
+   logic [15:0] nvram_ext_q;
+   logic nvram_ext_lane_q;
++  logic [7:0] nvram_ext_lo_q;
+ 
+   wire logic target_cmos = target_q == MAP_CMOS;
+   wire logic target_pal  = target_q == MAP_PALETTE;
+@@ -108,12 +109,19 @@
+     nvram_cpu_q <= nvram_mem[cpu_mem_addr[12:0]];
+     nvram_ext_q <= nvram_mem[nvram_ext_addr[13:1]];
+     nvram_ext_lane_q <= nvram_ext_addr[0];
+-    if (nvram_ext_wr) begin
+-      if (nvram_ext_addr[0])
+-        nvram_mem[nvram_ext_addr[13:1]][15:8] <= nvram_ext_wdata;
+-      else
+-        nvram_mem[nvram_ext_addr[13:1]][7:0] <= nvram_ext_wdata;
+-    end else if (nvram_cpu_we)
++    // External (MiSTer restore / clear) writes arrive a byte at a time, low
++    // byte then high byte, in address order. Hold the low byte and write the
++    // whole 16-bit word when the high byte arrives. The earlier per-byte
++    // part-select writes (nvram_mem[a][15:8] <= ...) reach Quartus as plain
++    // Verilog after sv2v, where byte-enable RAM inference is not defined; on
++    // the cabinet a restored image never reached the game (CMOS INVALID on
++    // every start) although the game's own full-word writes and the save
++    // read-out worked.
++    if (nvram_ext_wr && !nvram_ext_addr[0])
++      nvram_ext_lo_q <= nvram_ext_wdata;
++    if (nvram_ext_wr && nvram_ext_addr[0])
++      nvram_mem[nvram_ext_addr[13:1]] <= {nvram_ext_wdata, nvram_ext_lo_q};
++    else if (nvram_cpu_we)
+       nvram_mem[cpu_mem_addr[12:0]] <= cpu_mem_wdata;
+   end
+   always_comb

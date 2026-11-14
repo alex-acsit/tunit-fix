@@ -106,7 +106,7 @@ jobs:
             cp $W/output_files/Arcade-TUnit.rbf ${{ matrix.name }}_$(date +%Y%m%d).rbf
             files="${{ matrix.name }}_$(date +%Y%m%d).rbf"
           fi
-          for f in sta.summary fit.summary; do
+          for f in sta.summary fit.summary ram.summary; do
             [ -f $W/output_files/Arcade-TUnit.$f ] && cp $W/output_files/Arcade-TUnit.$f ${{ matrix.name }}.seed${{ matrix.seed }}.$f && files="$files ${{ matrix.name }}.seed${{ matrix.seed }}.$f"
           done
           [ -n "$files" ] && gh release upload "$tag" $files --clobber

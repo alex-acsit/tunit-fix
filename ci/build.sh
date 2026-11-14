@@ -40,6 +40,7 @@ echo "sv2v: ${#FILES[@]} files, -DSYNTHESIS $DEF"
 "$SV2V" -DSYNTHESIS $DEF "${FILES[@]}" > build_syn/tunit_core.v
 test -s build_syn/tunit_core.v
 grep -q 'clearing && !nvram_download ? clear_addr : ioctl_addr' build_syn/tunit_core.v
+grep -q 'nvram_ext_lo_q' build_syn/tunit_core.v
 echo "netlist ready: $(stat -c %s build_syn/tunit_core.v) bytes, NVRAM fix present"
 exit 0
 fi
@@ -62,6 +63,11 @@ fi
 echo "fitter seed: $(sed -n 's/^set_global_assignment -name SEED //p' Arcade-TUnit.qsf | tr -d '\r')"
 
 quartus_sh --flow compile Arcade-TUnit > quartus.log 2>&1 || { tail -60 quartus.log; exit 1; }
+
+# Record how Quartus built the CMOS RAM (kept with the timing reports).
+{ echo "== RAM summary lines for nvram_mem"; grep -h -i "nvram_mem" output_files/*.map.rpt | cut -c1-400 | head -40; \
+  echo "== inference messages"; grep -h -i "nvram_mem" output_files/*.map.rpt quartus.log | grep -i "infer\|warning\|uninferred\|byte" | cut -c1-400 | head -20; } \
+  > output_files/Arcade-TUnit.ram.summary 2>/dev/null || true
 
 # Timing gate: every slack in the STA summary must be >= 0.
 SUM=output_files/Arcade-TUnit.sta.summary

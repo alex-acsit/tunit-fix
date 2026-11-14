@@ -24,6 +24,17 @@ Restores and the power-on/manual clear address the CMOS exactly as before; only 
 save changes. A simulation of the bridge with a 16 KiB image read back 16,320 of
 16,384 bytes wrong before the patch and none after.
 
+## Second fix: restoring a save
+
+With the first fix the saved file was correct, but NBA Jam still showed "CMOS INVALID --
+FACTORY SETTINGS RESTORED" on every start, while a plain reset (no reload) came up "CMOS
+OK". So the game's own writes worked and the restore from the MiSTer did not. The restore
+(and the power-on clear) wrote the 16-bit CMOS RAM one byte lane at a time with part-select
+writes, `nvram_mem[a][15:8] <= ...`, which reach Quartus as plain Verilog after sv2v, where
+byte-enable RAM inference is not defined. `patches/0002` holds the low byte and writes the
+whole word when the high byte arrives, so every write to the RAM is a full word. The two
+forms simulate identically; the difference is only in what Quartus builds.
+
 ## Contents
 
 - `sources/tunit/`: blahm1d's published source for `blahm1d_tunit_20260922.rbf`
