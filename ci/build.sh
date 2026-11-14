@@ -54,6 +54,13 @@ export FPGA_SESSION=ci TUNIT_BUILD_VARIANT="$VARIANT" TUNIT_ASCAL_POLICY=main
 export TUNIT_ARTIFACT_ID="" TUNIT_AB_REFERENCE_MANIFEST="" TUNIT_DIAG_BUILD=0
 export TUNIT_BUILD_DATE="$DATE"
 
+# Optional fitter seed (blahm1d's project uses 10). Placement varies with the
+# netlist, so a build that misses timing by a hair can pass with another seed.
+if [ -n "${SEED:-}" ]; then
+  sed -i "s/^set_global_assignment -name SEED .*/set_global_assignment -name SEED $SEED/" Arcade-TUnit.qsf
+fi
+echo "fitter seed: $(sed -n 's/^set_global_assignment -name SEED //p' Arcade-TUnit.qsf | tr -d '\r')"
+
 quartus_sh --flow compile Arcade-TUnit > quartus.log 2>&1 || { tail -60 quartus.log; exit 1; }
 
 # Timing gate: every slack in the STA summary must be >= 0.
